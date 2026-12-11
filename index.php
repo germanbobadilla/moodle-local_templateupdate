@@ -16,7 +16,8 @@
 
 /**
  * Compare this course with another one, side by side, and import what it is missing or what
- * changed. Step 1: the other course's shortname. Step 2: the comparison and the import.
+ * changed. Compare tab: step 1 finds the other course, step 2 shows the comparison and runs the
+ * import, while the teacher watches. Report tab: the imports into this course.
  *
  * @package    local_templateupdate
  * @copyright  2026 German Bobadilla, MA
@@ -33,6 +34,7 @@ require_once(__DIR__ . '/lib.php');
 
 $courseid = required_param('id', PARAM_INT);
 $sourceid = optional_param('source', 0, PARAM_INT);
+$view = optional_param('view', 'compare', PARAM_ALPHA);
 
 $course = get_course($courseid);
 $context = context_course::instance($course->id);
@@ -49,31 +51,35 @@ $PAGE->set_title(get_string('updatefrom', 'local_templateupdate') . ': ' . $cour
 $PAGE->set_heading($course->fullname);
 $courseurl = new moodle_url('/course/view.php', ['id' => $course->id]);
 
-// The other course: only one the user may compare with.
-$source = null;
-if ($sourceid) {
-    $record = $DB->get_record('course', ['id' => $sourceid]);
-    if ($record && choose_course::find($record->shortname, $course->id)) {
-        $source = $record;
-    }
+// Report tab: the imports into this course.
+if ($view === 'report') {
+    $PAGE->set_url(new moodle_url($url, ['view' => 'report']));
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('updatefrom', 'local_templateupdate'));
+    echo local_templateupdate_tabs($course->id, 'report');
+    echo local_templateupdate_report($course->id);
+    echo $OUTPUT->footer();
+    exit;
 }
 
-// Step 1: the other course's shortname.
+// The other course: only one the user may compare with.
+$source = choose_course::find($sourceid, $course->id);
+
+// Step 1: find the other course.
 if (!$source) {
-    $form = new choose_course($url);
+    $form = new choose_course($url, ['courseid' => $course->id]);
     $form->set_data(['id' => $course->id]);
     if ($form->is_cancelled()) {
         redirect($courseurl);
     }
     if ($data = $form->get_data()) {
-        $found = choose_course::find(trim($data->shortname), $course->id);
-        redirect(new moodle_url($url, ['source' => $found->id]));
+        redirect(new moodle_url($url, ['source' => $data->source]));
     }
     echo $OUTPUT->header();
     echo $OUTPUT->heading(get_string('updatefrom', 'local_templateupdate'));
+    echo local_templateupdate_tabs($course->id, 'compare');
     echo html_writer::tag('p', get_string('intro', 'local_templateupdate'));
     $form->display();
-    echo local_templateupdate_jobs_table($course->id);
     echo $OUTPUT->footer();
     exit;
 }
@@ -120,10 +126,66 @@ if ($canimport && optional_param('import', 0, PARAM_BOOL)) {
         redirect($pageurl, get_string('error_noitems', 'local_templateupdate'), null,
             \core\output\notification::NOTIFY_ERROR);
     }
-    jobs::queue($course->id, $source->id, $USER->id, $items, $map,
-        local_templateupdate_run_as($course->id, $source->id, $USER->id));
-    redirect($pageurl, get_string('queued', 'local_templateupdate', count($items)), null,
-        \core\output\notification::NOTIFY_SUCCESS);
+    $lock = jobs::lock($course->id);
+    if (!$lock) {
+        redirect($pageurl, get_string('error_busy', 'local_templateupdate'), null,
+            \core\output\notification::NOTIFY_ERROR);
+    }
+
+    // Run it now, showing each item as it is done. It goes on if the page is closed, so an item is
+    // never left copied but not yet in place of the one it replaces.
+    core_php_time_limit::raise();
+    raise_memory_limit(MEMORY_EXTRA);
+    ignore_user_abort(true);
+    $runas = local_templateupdate_run_as($course->id, $source->id, $USER->id);
+    $job = jobs::start($course->id, $source->id, $USER->id, $items, $runas);
+
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('importing', 'local_templateupdate', format_string($source->shortname)));
+    echo local_templateupdate_tabs($course->id, 'compare', $source->id);
+    // Moodle 5 moved the progress bar into a namespace.
+    $barclass = class_exists('\\core\\output\\progress_bar') ? '\\core\\output\\progress_bar' : 'progress_bar';
+    $bar = new $barclass('local-templateupdate-progress', 500, true);
+    echo html_writer::start_tag('ul', ['class' => 'local-templateupdate-results mt-3']);
+    $results = [];
+    try {
+        $importer = new importer($course->id, $runas ?: (int) $USER->id);
+        foreach ($items as $i => $item) {
+            $name = $comparison->rows[$item->cmid]->source->name;
+            $bar->update($i, count($items), get_string('importingitem', 'local_templateupdate', $name));
+            try {
+                $result = $importer->import_item($item, $map);
+            } catch (\Throwable $e) {
+                $result = (object) ['name' => $name, 'error' => $e->getMessage()];
+            }
+            $results[] = $result;
+            jobs::record($job, $results);
+            echo html_writer::tag('li', local_templateupdate_result_line($result));
+        }
+    } catch (\Throwable $e) {
+        // This course is gone, or similar: nothing more can be imported.
+        $results[] = (object) ['name' => format_string($course->shortname), 'error' => $e->getMessage()];
+        echo html_writer::tag('li', local_templateupdate_result_line(end($results)));
+    } finally {
+        $lock->release();
+    }
+    jobs::finish($job, $results);
+    echo html_writer::end_tag('ul');
+
+    $ok = count(array_filter($results, fn($r) => !isset($r->error)));
+    $bar->update_full(100, get_string('importdone', 'local_templateupdate', (object) [
+        'items' => $ok, 'failed' => count($results) - $ok,
+    ]));
+    echo $OUTPUT->notification(get_string('importdone', 'local_templateupdate', (object) [
+        'items' => $ok, 'failed' => count($results) - $ok,
+    ]), $ok === count($results) ? 'success' : ($ok ? 'warning' : 'error'));
+    echo html_writer::div(
+        $OUTPUT->single_button($pageurl, get_string('backtocomparison', 'local_templateupdate'), 'get')
+        . $OUTPUT->single_button(new moodle_url($url, ['view' => 'report']), get_string('viewreport', 'local_templateupdate'),
+            'get', ['primary' => false]),
+        'd-flex gap-2 mt-3');
+    echo $OUTPUT->footer();
+    exit;
 }
 
 $badges = [
@@ -207,6 +269,7 @@ echo $OUTPUT->heading(get_string('comparewith', 'local_templateupdate', (object)
     'target' => format_string($course->shortname),
     'source' => format_string($source->shortname),
 ]));
+echo local_templateupdate_tabs($course->id, 'compare', $source->id);
 echo html_writer::tag('p', get_string('comparison_intro', 'local_templateupdate', format_string($source->fullname)));
 echo html_writer::tag('p', get_string('counts', 'local_templateupdate', (object) $comparison->counts), ['class' => 'fw-bold']);
 if (!$binon && ($comparison->counts[comparer::DIFFERS] || $comparison->counts[comparer::RENAMED])) {
@@ -230,5 +293,4 @@ if ($canimport) {
     echo html_writer::end_tag('form');
 }
 echo html_writer::div(html_writer::link($url, get_string('compareagain', 'local_templateupdate')), 'mt-3');
-echo local_templateupdate_jobs_table($course->id, $source->id);
 echo $OUTPUT->footer();

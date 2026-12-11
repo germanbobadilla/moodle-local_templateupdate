@@ -103,68 +103,82 @@ function local_templateupdate_item_cell(?stdClass $item, string $extra = ''): st
 }
 
 /**
- * The latest imports into a course, with their status and results.
+ * The plugin's tabs: Compare and Report.
  *
  * @param int $courseid
- * @param int|null $sourceid The course being compared with, to link back to its comparison.
- * @return string HTML, empty when the course has no imports.
+ * @param string $current compare or report
+ * @param int|null $sourceid The course being compared with, kept on the Compare tab.
+ * @return string HTML
  */
-function local_templateupdate_jobs_table(int $courseid, ?int $sourceid = null): string {
+function local_templateupdate_tabs(int $courseid, string $current, ?int $sourceid = null): string {
+    global $OUTPUT;
+    $compare = new moodle_url('/local/templateupdate/index.php', ['id' => $courseid] + ($sourceid ? ['source' => $sourceid] : []));
+    $report = new moodle_url('/local/templateupdate/index.php', ['id' => $courseid, 'view' => 'report']);
+    return $OUTPUT->tabtree([
+        new tabobject('compare', $compare, get_string('tab_compare', 'local_templateupdate')),
+        new tabobject('report', $report, get_string('tab_report', 'local_templateupdate')),
+    ], $current);
+}
+
+/**
+ * One item's result: linked to the new item, with what happened, or the error.
+ *
+ * @param stdClass $result From importer::import_item(), or name and error.
+ * @return string HTML
+ */
+function local_templateupdate_result_line(stdClass $result): string {
+    if (isset($result->error)) {
+        return html_writer::span(s($result->name), 'fw-bold') . ': '
+            . html_writer::span(s($result->error), 'text-danger');
+    }
+    $line = html_writer::link(new moodle_url('/mod/' . $result->modname . '/view.php', ['id' => $result->cmid]),
+        s($result->name)) . ': ' . get_string('action_' . $result->action, 'local_templateupdate');
+    if (!empty($result->warnings)) {
+        $line .= html_writer::alist(array_map('s', $result->warnings), ['class' => 'text-warning small']);
+    }
+    return $line;
+}
+
+/**
+ * The Report tab: the imports into a course, who made them, from where, and what each item did.
+ *
+ * @param int $courseid
+ * @return string HTML
+ */
+function local_templateupdate_report(int $courseid): string {
     global $DB, $OUTPUT;
     $jobs = \local_templateupdate\local\jobs::for_course($courseid);
+    $out = html_writer::tag('p', get_string('report_intro', 'local_templateupdate'));
     if (!$jobs) {
-        return '';
+        return $out . $OUTPUT->notification(get_string('noimports', 'local_templateupdate'), 'info');
     }
     $table = new html_table();
+    $table->attributes['class'] = 'generaltable local-templateupdate-report';
     $table->head = [
         get_string('when', 'local_templateupdate'),
         get_string('fromcourse', 'local_templateupdate'),
         get_string('items', 'local_templateupdate'),
         get_string('status', 'local_templateupdate'),
     ];
-    $active = false;
     foreach ($jobs as $job) {
         $user = core_user::get_user($job->userid);
         $when = userdate($job->timecreated, get_string('strftimedatetimeshort', 'langconfig'))
             . html_writer::div($user ? fullname($user) : '', 'text-muted small');
-        $source = $DB->get_record('course', ['id' => $job->sourcecourseid], 'id, shortname');
+        $source = $DB->get_record('course', ['id' => $job->sourcecourseid], 'id, shortname, fullname');
         $from = $source ? html_writer::link(new moodle_url('/local/templateupdate/index.php',
-            ['id' => $courseid, 'source' => $source->id]), format_string($source->shortname)) : '';
-        $data = json_decode($job->items);
-        $count = count($data->items ?? []);
+            ['id' => $courseid, 'source' => $source->id]), format_string($source->shortname))
+            . html_writer::div(format_string($source->fullname), 'text-muted small') : '';
+        $count = count(json_decode($job->items) ?: []);
 
-        $finished = in_array($job->status, [\local_templateupdate\local\jobs::DONE, \local_templateupdate\local\jobs::FAILED]);
-        $active = $active || !$finished;
-        $badge = [
-            \local_templateupdate\local\jobs::QUEUED => 'bg-info text-dark',
-            \local_templateupdate\local\jobs::RUNNING => 'bg-info text-dark',
-            \local_templateupdate\local\jobs::DONE => 'bg-success',
-            \local_templateupdate\local\jobs::FAILED => 'bg-danger',
-        ][$job->status] ?? 'bg-secondary';
-        $status = html_writer::span(get_string('status_' . $job->status, 'local_templateupdate'), 'badge ' . $badge);
-        $results = [];
-        foreach (json_decode((string) $job->results) ?: [] as $result) {
-            if (isset($result->error)) {
-                $results[] = html_writer::span(s($result->name . ': ' . $result->error), 'text-danger');
-                continue;
-            }
-            $line = html_writer::link(new moodle_url('/mod/' . $result->modname . '/view.php', ['id' => $result->cmid]),
-                s($result->name)) . ': ' . get_string('action_' . $result->action, 'local_templateupdate');
-            if (!empty($result->warnings)) {
-                $line .= html_writer::alist(array_map('s', $result->warnings), ['class' => 'text-warning small']);
-            }
-            $results[] = $line;
-        }
+        $status = \local_templateupdate\local\jobs::interrupted($job) ? 'interrupted' : $job->status;
+        $badge = ['running' => 'bg-info text-dark', 'done' => 'bg-success', 'failed' => 'bg-danger',
+            'interrupted' => 'bg-warning text-dark'][$status] ?? 'bg-secondary';
+        $cell = html_writer::span(get_string('status_' . $status, 'local_templateupdate'), 'badge ' . $badge);
+        $results = array_map('local_templateupdate_result_line', json_decode((string) $job->results) ?: []);
         if ($results) {
-            $status .= html_writer::alist($results, ['class' => 'small mb-0']);
+            $cell .= html_writer::alist($results, ['class' => 'small mb-0 mt-1']);
         }
-        $table->data[] = [$when, $from, $count, $status];
+        $table->data[] = [$when, $from, $count, $cell];
     }
-    $out = $OUTPUT->heading(get_string('recentimports', 'local_templateupdate'), 3, 'mt-5');
-    if ($active) {
-        $params = ['id' => $courseid] + ($sourceid ? ['source' => $sourceid] : []);
-        $refresh = new moodle_url('/local/templateupdate/index.php', $params);
-        $out .= html_writer::tag('p', html_writer::link($refresh, get_string('refresh', 'local_templateupdate')));
-    }
-    return $out . html_writer::table($table);
+    return $out . html_writer::div(html_writer::table($table), 'table-responsive');
 }

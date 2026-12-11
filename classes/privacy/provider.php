@@ -53,7 +53,6 @@ class provider implements
             'status' => 'privacy:metadata:jobs:status',
             'timecreated' => 'privacy:metadata:jobs:timecreated',
         ], 'privacy:metadata:jobs');
-        $collection->add_subsystem_link('core_message', [], 'privacy:metadata:core_message');
         return $collection;
     }
 

@@ -7,7 +7,7 @@ courses made from it.
 
 ## Description
 
-In a course, a teacher enters the shortname of another course. Template Update lists both
+In a course, a teacher finds another course by its shortname or name. Template Update lists both
 courses' activities and resources side by side, section by section, and labels each item of the
 other course:
 
@@ -22,13 +22,13 @@ Items that only this course has are shown as **Only here** and are never touched
 
 Content always comes **into the course the teacher is in**, so it works both ways: run it in a
 template and enter a live course, or the other way around. The teacher ticks the items to bring
-and imports them. The import runs in the background, and the teacher gets a notification when it
-finishes.
+and imports them. The import runs while they watch: a progress bar shows each item as it is done,
+then a summary. The **Report** tab lists every import into the course and what happened to each
+item.
 
 ## Requirements
 
 * Moodle 4.5 LTS to 5.3 LTS.
-* Cron running. Imports are ad hoc tasks and stay queued without it.
 * The course recycle bin turned on, to replace items (the replaced ones go there). Without it,
   items can only be added.
 * Optional: [Quiz Import](https://github.com/germanbobadilla/moodle-local_quizimport). When it is
@@ -63,12 +63,15 @@ See <https://docs.moodle.org/en/Installing_plugins> for more help with installin
 ## Usage
 
 1. In a course, go to *More > Update from another course*.
-2. Enter the other course's shortname and click *Compare*. The list only accepts courses where
-   your role can compare courses.
+2. On the **Compare** tab, type part of the other course's shortname or name, choose it from the
+   list and click *Compare*. Only courses where your role can compare courses are listed.
 3. Read the comparison. *Hide items that are the same* leaves only the differences.
 4. Tick the items to bring into this course (or *Select all*) and click *Import selected items*.
+   Each item is listed as it is done, with a link to it, and a summary follows.
+5. The **Report** tab lists every import into the course: who made it, from which course, and
+   what happened to each item.
 
-The import page lists the course's recent imports and each item's result. Where items go:
+Where items go:
 
 * An item that **replaces** one takes its place, and the old one goes to the course recycle bin,
   where it can be restored from.
@@ -105,8 +108,9 @@ quiz uses). Ids, dates and the item's name are left out, since they always diffe
 courses.
 
 Items are copied with Moodle's backup and restore, without user data, the way Moodle's own import
-copies activities. Only one import runs in a course at a time; a second one waits a minute and
-tries again.
+copies activities. The import runs in the page, like Moodle's own import, without a time limit,
+and goes on if the page is closed; each item's result is saved as soon as it is done. Only one
+import runs in a course at a time.
 
 ## Limitations
 
@@ -117,6 +121,8 @@ tries again.
   old item in the recycle bin.
 * Matching is by type and name, so two items of the same type and name in one course are matched
   in order.
+* A very large import (dozens of items with big files) can run into the web server's own time
+  limit, as Moodle's own import can. Import in smaller batches if that happens.
 
 ## Privacy
 

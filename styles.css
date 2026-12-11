@@ -1,0 +1,13 @@
+/* Comparison: section headings stand out, and the columns keep their width. */
+.local-templateupdate-compare .local-templateupdate-section td {
+    background-color: var(--bs-light, #f8f9fa);
+}
+
+.local-templateupdate-compare td.source,
+.local-templateupdate-compare td.target {
+    width: 38%;
+}
+
+.local-templateupdate-compare td.status {
+    width: 20%;
+}

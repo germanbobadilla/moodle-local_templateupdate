@@ -26,11 +26,12 @@ use core_text;
  *
  * - same: same type and name, same content
  * - differs: same type and name, different content
- * - renamed: same type, and identical content or (in the same section) a similar name
+ * - renamed: same type and section, and identical content or a similar name
  * - missing: no match here
  *
  * Items of this course left unmatched are "onlyhere". Sections are matched by number: one only in
- * the other course is "missing", one whose name differs is "renamed". Content is compared through a fingerprint
+ * the other course is "missing", one whose name differs is "renamed" (two unnamed sections are the same,
+ * whatever names their course formats give them). Content is compared through a fingerprint
  * of the activity's settings, text and files, leaving out ids and dates, which always differ
  * between courses.
  *
@@ -56,6 +57,20 @@ class comparer {
 
     /** @var string[] Statuses whose import replaces an item of this course. */
     public const REPLACING = [self::DIFFERS, self::RENAMED];
+
+    /**
+     * @var string[] Fields left out of the fingerprint: ids, links between records, revisions,
+     *     and assignments' nosubmissions, which restore works out again from the submission settings.
+     */
+    protected const IGNORED = ['id', 'course', 'name', 'cmid', 'coursemodule', 'bookid', 'lessonid', 'nosubmissions',
+        'revision', 'prevpageid', 'nextpageid'];
+
+    /**
+     * @var string Fields that are dates, also left out: time* (but timelimit, a duration) and
+     *     date, *duedate, *fromdate, cutoffdate. Not every name ending in "date": choices' allowupdate
+     *     is a setting.
+     */
+    protected const IGNORED_PATTERN = '/^time(?!limit$)|^date$|(due|from|cutoff)date$/';
 
     /**
      * Compare two courses.
@@ -94,25 +109,25 @@ class comparer {
             }
         }
 
-        // Pass 2: renamed. Identical content anywhere, or a similar name in the same section.
+        // Pass 2: renamed. In the same section only, with identical content or a similar name:
+        // importing a rename replaces the item here, so unrelated items that merely look alike
+        // (two forums with default settings) in different sections must not pair up.
         foreach ($source->items as $sid => $sitem) {
             if (isset($matches[$sid])) {
                 continue;
             }
             $best = null;
             foreach ($target->items as $tid => $titem) {
-                if (isset($taken[$tid]) || $titem->modname !== $sitem->modname) {
+                if (isset($taken[$tid]) || $titem->modname !== $sitem->modname || $titem->sectionnum !== $sitem->sectionnum) {
                     continue;
                 }
                 if ($titem->fingerprint === $sitem->fingerprint) {
                     $score = 200;
-                } else if ($titem->sectionnum === $sitem->sectionnum) {
+                } else {
                     similar_text($sitem->key, $titem->key, $score);
                     if ($score < $similarity) {
                         continue;
                     }
-                } else {
-                    continue;
                 }
                 if (!$best || $score > $best->score) {
                     $best = (object) ['status' => self::RENAMED, 'target' => $tid, 'score' => $score];
@@ -137,8 +152,13 @@ class comparer {
                 $status = self::MISSING;
             } else if ($sourcename === null) {
                 $status = self::ONLYHERE;
+            } else if ($sourcename === $targetname) {
+                $status = self::SAME;
             } else {
-                $status = $sourcename === $targetname ? self::SAME : self::RENAMED;
+                // Two unnamed sections are alike, even when their formats name them differently
+                // (weeks by date, topics by number): renaming one could not change that.
+                $unnamed = $source->rawsectionnames[$num] === '' && $target->rawsectionnames[$num] === '';
+                $status = $unnamed ? self::SAME : self::RENAMED;
             }
             $result->sections[$num] = (object) [
                 'num' => $num,
@@ -176,17 +196,19 @@ class comparer {
      * A course's sections and items, in course order.
      *
      * @param \stdClass $course
-     * @return \stdClass sections (sectionnum => name), items (cmid => item)
+     * @return \stdClass sections (sectionnum => name as shown), rawsectionnames (sectionnum => name as
+     *     set, '' when unnamed), items (cmid => item)
      */
     public static function items(\stdClass $course): \stdClass {
         $modinfo = get_fast_modinfo($course);
-        $out = (object) ['sections' => [], 'items' => []];
+        $out = (object) ['sections' => [], 'rawsectionnames' => [], 'items' => []];
         foreach ($modinfo->get_section_info_all() as $section) {
             // Subsections (Moodle 5) come with their activity.
             if ($section->is_delegated()) {
                 continue;
             }
             $out->sections[(int) $section->section] = get_section_name($course, $section);
+            $out->rawsectionnames[(int) $section->section] = trim((string) $section->name);
             $position = 0;
             foreach ($modinfo->sections[$section->section] ?? [] as $cmid) {
                 $cm = $modinfo->get_cm($cmid);
@@ -269,7 +291,8 @@ class comparer {
     }
 
     /**
-     * The questions a quiz uses, slot by slot: the latest version's name and text, or "random"
+     * The questions a quiz uses, slot by slot: the version the slot uses (the latest, unless it
+     * is set to always use one) with its name and text, or "random"
      * for a random slot (its category differs from course to course).
      *
      * @param int $quizid
@@ -286,8 +309,8 @@ class comparer {
                JOIN {question_versions} qv ON qv.questionbankentryid = qr.questionbankentryid
                JOIN {question} q ON q.id = qv.questionid
               WHERE qs.quizid = :quizid
-                AND qv.version = (SELECT MAX(v.version) FROM {question_versions} v
-                                   WHERE v.questionbankentryid = qr.questionbankentryid)
+                AND qv.version = COALESCE(qr.version, (SELECT MAX(v.version) FROM {question_versions} v
+                                                        WHERE v.questionbankentryid = qr.questionbankentryid))
            ORDER BY qs.slot",
             ['quizid' => $quizid, 'contextid' => $contextid]
         );
@@ -309,9 +332,7 @@ class comparer {
      */
     protected static function clean(array $record): array {
         foreach (array_keys($record) as $field) {
-            // Assignments' nosubmissions is worked out again on restore, from the submission settings.
-            if (in_array($field, ['id', 'course', 'name', 'cmid', 'coursemodule', 'bookid', 'lessonid', 'nosubmissions'], true)
-                    || preg_match('/^time|date$|revision$|^prev|^next/', $field)) {
+            if (in_array($field, self::IGNORED, true) || preg_match(self::IGNORED_PATTERN, $field)) {
                 unset($record[$field]);
             } else if (is_string($record[$field])) {
                 $record[$field] = self::text($record[$field]);

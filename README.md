@@ -15,7 +15,7 @@ other course:
 | --- | --- | --- |
 | **Same** | Same type, name and content | Nothing to import |
 | **Differs** | Same type and name, different content | Replaces the item here |
-| **Possibly renamed** | Same type, and the same content or (in the same section) a similar name. The item here that it probably matches is shown | Replaces that item |
+| **Possibly renamed** | Same type and section, and the same content or a similar name. The item here that it probably matches is shown | Replaces that item |
 | **Missing here** | Not in this course | Adds it |
 
 Items that only this course has are shown as **Only here** and are never touched. Rows with
@@ -101,7 +101,7 @@ everyone; who can do what is set in the role definitions (see [Capabilities](#ca
 | Setting | Default | Description |
 | --- | --- | --- |
 | Enable template update | On | Shows *Update from another course* in the course menu to people whose role can compare courses. |
-| Similar names | 70 | How similar two names in the same section must be, in percent, for an item to show as possibly renamed. Items with identical content always do. |
+| Similar names | 70 | How similar two names in the same section must be, in percent, for an item to show as possibly renamed. Items in the same section with identical content always do. |
 
 ## Capabilities
 
@@ -130,7 +130,10 @@ import runs in a course at a time.
 
 * Activities, resources and section names are compared. Course settings, blocks, the gradebook
   setup and the descriptions of sections both courses have are not.
-* Sections are matched by their number.
+* Sections are matched by their number. Two unnamed sections count as having the same name, even
+  when their course formats name them differently (by week or by number).
+* An item moved to another section and renamed shows as missing here, and the old one as only
+  here: importing it adds a copy rather than replacing an item it might not be.
 * Replacing an item replaces its student work too: submissions, attempts and posts stay with the
   old item in the recycle bin.
 * Matching is by type and name, so two items of the same type and name in one course are matched
@@ -140,8 +143,8 @@ import runs in a course at a time.
 
 ## Privacy
 
-The plugin stores, for each import, the user who started it, the courses involved and the
-results. It implements Moodle's Privacy API, so this data is included in data exports and
+The plugin stores, for each import, the user who started it, the user the copy ran as (when not
+them), the courses involved and the results. It implements Moodle's Privacy API, so this data is included in data exports and
 deletion requests.
 
 ## License

@@ -128,11 +128,12 @@ function local_templateupdate_tabs(int $courseid, string $current, ?int $sourcei
  */
 function local_templateupdate_result_line(stdClass $result): string {
     if (isset($result->error)) {
-        return html_writer::span(s($result->name), 'fw-bold') . ': '
+        // Names are saved formatted; format_string() leaves their entities alone.
+        return html_writer::span(format_string($result->name), 'fw-bold') . ': '
             . html_writer::span(s($result->error), 'text-danger');
     }
     $line = html_writer::link(new moodle_url('/mod/' . $result->modname . '/view.php', ['id' => $result->cmid]),
-        s($result->name)) . ': ' . get_string('action_' . $result->action, 'local_templateupdate');
+        format_string($result->name)) . ': ' . get_string('action_' . $result->action, 'local_templateupdate');
     if (!empty($result->warnings)) {
         $line .= html_writer::alist(array_map('s', $result->warnings), ['class' => 'text-warning small']);
     }
@@ -168,7 +169,9 @@ function local_templateupdate_report(int $courseid): string {
         $from = $source ? html_writer::link(new moodle_url('/local/templateupdate/index.php',
             ['id' => $courseid, 'source' => $source->id]), format_string($source->shortname))
             . html_writer::div(format_string($source->fullname), 'text-muted small') : '';
-        $count = count(json_decode($job->items) ?: []);
+        // Version 0.1.0 saved {items, map}; later versions the list of items.
+        $items = json_decode($job->items);
+        $count = count(is_array($items) ? $items : (array) ($items->items ?? []));
 
         $status = \local_templateupdate\local\jobs::interrupted($job) ? 'interrupted' : $job->status;
         $badge = ['running' => 'bg-info text-dark', 'done' => 'bg-success', 'failed' => 'bg-danger',

@@ -20,6 +20,13 @@ other course:
 
 Items that only this course has are shown as **Only here** and are never touched.
 
+Sections are compared too, by number:
+
+| Label | Meaning | Importing it |
+| --- | --- | --- |
+| **Section missing here** | The other course has a section this one doesn't | Creates it with its name, description and the description's images. Ticking it ticks its items too |
+| **Name differs** | Both have the section, with different names | Renames this course's section to the other course's name |
+
 Content always comes **into the course the teacher is in**, so it works both ways: run it in a
 template and enter a live course, or the other way around. The teacher ticks the items to bring
 and imports them. The import runs while they watch: a progress bar shows each item as it is done,
@@ -77,7 +84,8 @@ Where items go:
   where it can be restored from.
 * A **missing** item goes into the section with the same number, after the nearest item before
   it in the other course that this course has too, or at the top of the section.
-* A missing section is created first, with the other course's name for it.
+* Ticked sections are handled first. A section that is missing gets created when it, or an item
+  in it, is imported, with the other course's name, description and the description's files.
 
 ## Settings
 
@@ -114,8 +122,8 @@ import runs in a course at a time.
 
 ## Limitations
 
-* Activities and resources are compared, with the sections they need. Course settings, blocks,
-  the gradebook setup and section summaries are not.
+* Activities, resources and section names are compared. Course settings, blocks, the gradebook
+  setup and the descriptions of sections both courses have are not.
 * Sections are matched by their number.
 * Replacing an item replaces its student work too: submissions, attempts and posts stay with the
   old item in the recycle bin.

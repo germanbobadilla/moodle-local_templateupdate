@@ -132,6 +132,10 @@ function local_templateupdate_result_line(stdClass $result): string {
         return html_writer::span(format_string($result->name), 'fw-bold') . ': '
             . html_writer::span(s($result->error), 'text-danger');
     }
+    if (($result->type ?? '') === 'section') {
+        return html_writer::link(new moodle_url('/course/view.php', ['id' => $result->courseid], 'section-' . $result->section),
+            format_string($result->name)) . ': ' . get_string('action_' . $result->action, 'local_templateupdate');
+    }
     $line = html_writer::link(new moodle_url('/mod/' . $result->modname . '/view.php', ['id' => $result->cmid]),
         format_string($result->name)) . ': ' . get_string('action_' . $result->action, 'local_templateupdate');
     if (!empty($result->warnings)) {

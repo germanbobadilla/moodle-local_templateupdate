@@ -29,7 +29,8 @@ use core_text;
  * - renamed: same type, and identical content or (in the same section) a similar name
  * - missing: no match here
  *
- * Items of this course left unmatched are "onlyhere". Content is compared through a fingerprint
+ * Items of this course left unmatched are "onlyhere". Sections are matched by number: one only in
+ * the other course is "missing", one whose name differs is "renamed". Content is compared through a fingerprint
  * of the activity's settings, text and files, leaving out ids and dates, which always differ
  * between courses.
  *
@@ -62,8 +63,9 @@ class comparer {
      * @param int $sourceid The other course, where content comes from.
      * @param int $targetid This course, where content goes.
      * @param int $similarity How similar two names must be (percent) to count as renamed.
-     * @return \stdClass sections (sectionnum => object with num, sourcename, targetname, rows),
-     *     rows (sourcecmid => row, for the source's items), counts (status => number)
+     * @return \stdClass sections (sectionnum => object with num, sourcename, targetname, status
+     *     (same, missing, renamed or onlyhere), rows), rows (sourcecmid => row, for the source's
+     *     items), counts (status => number of items), sectioncounts (status => number of sections)
      */
     public static function compare(int $sourceid, int $targetid, int $similarity): \stdClass {
         $source = self::items(get_course($sourceid));
@@ -124,16 +126,28 @@ class comparer {
 
         // Rows, section by section: the source's items in order, then this course's extras.
         $result = (object) ['sections' => [], 'rows' => [], 'counts' => array_fill_keys(
-            [self::SAME, self::DIFFERS, self::RENAMED, self::MISSING, self::ONLYHERE], 0)];
+            [self::SAME, self::DIFFERS, self::RENAMED, self::MISSING, self::ONLYHERE], 0),
+            'sectioncounts' => array_fill_keys([self::SAME, self::RENAMED, self::MISSING, self::ONLYHERE], 0)];
         $nums = array_unique(array_merge(array_keys($source->sections), array_keys($target->sections)));
         sort($nums);
         foreach ($nums as $num) {
+            $sourcename = $source->sections[$num] ?? null;
+            $targetname = $target->sections[$num] ?? null;
+            if ($targetname === null) {
+                $status = self::MISSING;
+            } else if ($sourcename === null) {
+                $status = self::ONLYHERE;
+            } else {
+                $status = $sourcename === $targetname ? self::SAME : self::RENAMED;
+            }
             $result->sections[$num] = (object) [
                 'num' => $num,
-                'sourcename' => $source->sections[$num] ?? null,
-                'targetname' => $target->sections[$num] ?? null,
+                'sourcename' => $sourcename,
+                'targetname' => $targetname,
+                'status' => $status,
                 'rows' => [],
             ];
+            $result->sectioncounts[$status]++;
         }
         foreach ($source->items as $sid => $sitem) {
             $match = $matches[$sid] ?? null;

@@ -177,7 +177,59 @@ class importer {
     }
 
     /**
-     * Create a section this course doesn't have yet, with the other course's name for it.
+     * Create a section this course doesn't have yet, as in the other course.
+     *
+     * @param int $sectionnum
+     * @param int $sourcecourseid
+     * @return \stdClass type (section), name, action (sectionadded), courseid, section
+     */
+    public function import_section(int $sectionnum, int $sourcecourseid): \stdClass {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/lib.php');
+        if ($DB->record_exists('course_sections', ['course' => $this->course->id, 'section' => $sectionnum])) {
+            throw new \moodle_exception('error_sectionexists', 'local_templateupdate');
+        }
+        $this->ensure_section($sectionnum, $sourcecourseid);
+        return $this->section_result($sectionnum, 'sectionadded');
+    }
+
+    /**
+     * Give a section of this course the other course's name for it.
+     *
+     * @param int $sectionnum
+     * @param int $sourcecourseid
+     * @return \stdClass As import_section(), with action sectionrenamed.
+     */
+    public function rename_section(int $sectionnum, int $sourcecourseid): \stdClass {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/lib.php');
+        $source = $DB->get_record('course_sections', ['course' => $sourcecourseid, 'section' => $sectionnum], '*', MUST_EXIST);
+        $section = $DB->get_record('course_sections', ['course' => $this->course->id, 'section' => $sectionnum], '*', MUST_EXIST);
+        course_update_section($this->course, $section, ['name' => $source->name]);
+        return $this->section_result($sectionnum, 'sectionrenamed');
+    }
+
+    /**
+     * A section's result, with its name as it now shows.
+     *
+     * @param int $sectionnum
+     * @param string $action
+     * @return \stdClass
+     */
+    protected function section_result(int $sectionnum, string $action): \stdClass {
+        $section = $this->modinfo()->get_section_info($sectionnum);
+        return (object) [
+            'type' => 'section',
+            'name' => get_section_name($this->course, $section),
+            'action' => $action,
+            'courseid' => (int) $this->course->id,
+            'section' => $sectionnum,
+        ];
+    }
+
+    /**
+     * Create a section this course doesn't have yet, with the other course's name, description
+     * and the description's files.
      *
      * @param int $sectionnum
      * @param int $sourcecourseid
@@ -188,12 +240,25 @@ class importer {
             return;
         }
         course_create_sections_if_missing($this->course, $sectionnum);
-        $name = $DB->get_field('course_sections', 'name', ['course' => $sourcecourseid, 'section' => $sectionnum]);
-        if ($name !== null && $name !== false && $name !== '') {
-            $section = $DB->get_record('course_sections', ['course' => $this->course->id, 'section' => $sectionnum],
-                '*', MUST_EXIST);
-            course_update_section($this->course, $section, ['name' => $name]);
+        $source = $DB->get_record('course_sections', ['course' => $sourcecourseid, 'section' => $sectionnum]);
+        if (!$source) {
+            return;
         }
+        $section = $DB->get_record('course_sections', ['course' => $this->course->id, 'section' => $sectionnum],
+            '*', MUST_EXIST);
+
+        // The description's files (images and the like) come along, under the new section.
+        $fs = get_file_storage();
+        $targetcontext = \context_course::instance($this->course->id);
+        foreach ($fs->get_area_files(\context_course::instance($sourcecourseid)->id, 'course', 'section', $source->id,
+                'id', false) as $file) {
+            $fs->create_file_from_storedfile(['contextid' => $targetcontext->id, 'itemid' => $section->id], $file);
+        }
+        course_update_section($this->course, $section, [
+            'name' => $source->name,
+            'summary' => $source->summary,
+            'summaryformat' => $source->summaryformat,
+        ]);
     }
 
     /**
@@ -206,7 +271,7 @@ class importer {
      * @return int Course module id to go before, 0 for the end of the section.
      */
     protected function next_after(int $sectionnum, array $after, array $map): int {
-        $modinfo = get_fast_modinfo($this->course->id, -1, true);
+        $modinfo = $this->modinfo();
         $sequence = array_values($modinfo->sections[$sectionnum] ?? []);
         foreach ($after as $sourcecmid) {
             $here = $map[(int) $sourcecmid] ?? null;
@@ -216,6 +281,16 @@ class importer {
             }
         }
         return (int) ($sequence[0] ?? 0);
+    }
+
+    /**
+     * This course's activities as they are now, after the changes this import made.
+     *
+     * @return \course_modinfo
+     */
+    protected function modinfo(): \course_modinfo {
+        rebuild_course_cache($this->course->id, true);
+        return get_fast_modinfo($this->course->id);
     }
 
     /**

@@ -95,6 +95,7 @@ $binon = importer::recycle_bin_on();
 if ($canimport && optional_param('import', 0, PARAM_BOOL)) {
     require_sesskey();
     $ticked = optional_param_array('items', [], PARAM_BOOL);
+    $tickedsections = optional_param_array('sections', [], PARAM_BOOL);
 
     // The items both courses have, so new ones can go after them; and each section's order.
     $map = [];
@@ -105,7 +106,13 @@ if ($canimport && optional_param('import', 0, PARAM_BOOL)) {
         }
         $order[$row->source->sectionnum][] = $sid;
     }
+    // Sections first, so items go into sections that have their names.
     $items = [];
+    foreach ($comparison->sections as $num => $section) {
+        if (!empty($tickedsections[$num]) && in_array($section->status, [comparer::MISSING, comparer::RENAMED])) {
+            $items[] = (object) ['type' => $section->status === comparer::MISSING ? 'section' : 'rename', 'section' => $num];
+        }
+    }
     foreach ($comparison->rows as $sid => $row) {
         if (empty($ticked[$sid]) || !in_array($row->status, comparer::IMPORTABLE)) {
             continue;
@@ -151,10 +158,18 @@ if ($canimport && optional_param('import', 0, PARAM_BOOL)) {
     try {
         $importer = new importer($course->id, $runas ?: (int) $USER->id);
         foreach ($items as $i => $item) {
-            $name = $comparison->rows[$item->cmid]->source->name;
+            $type = $item->type ?? 'item';
+            $name = $type === 'item' ? $comparison->rows[$item->cmid]->source->name
+                : $comparison->sections[$item->section]->sourcename;
             $bar->update($i, count($items), get_string('importingitem', 'local_templateupdate', $name));
             try {
-                $result = $importer->import_item($item, $map);
+                if ($type === 'section') {
+                    $result = $importer->import_section($item->section, $source->id);
+                } else if ($type === 'rename') {
+                    $result = $importer->rename_section($item->section, $source->id);
+                } else {
+                    $result = $importer->import_item($item, $map);
+                }
             } catch (\Throwable $e) {
                 $result = (object) ['name' => $name, 'error' => $e->getMessage()];
             }
@@ -204,14 +219,33 @@ $table->head = [$selectall, format_string($source->shortname), get_string('statu
     get_string('thiscourse', 'local_templateupdate')];
 $table->colclasses = ['tick', 'source', 'status', 'target'];
 foreach ($comparison->sections as $section) {
-    if (!$section->rows) {
+    $sectionaction = in_array($section->status, [comparer::MISSING, comparer::RENAMED]);
+    if (!$section->rows && !$sectionaction) {
         continue;
     }
-    $names = array_unique(array_filter([$section->sourcename, $section->targetname], fn($n) => $n !== null));
-    // Section names come formatted from get_section_name().
-    $heading = new html_table_cell(html_writer::tag('strong', implode(' / ', $names)));
-    $heading->colspan = 4;
-    $headrow = new html_table_row([$heading]);
+    // Section names come formatted from get_section_name(). Each course's name on its side.
+    $tick = '';
+    if ($canimport && $sectionaction) {
+        $tick = html_writer::checkbox('sections[' . $section->num . ']', 1, false, '', [
+            'class' => 'local-templateupdate-sectiontick', 'data-section' => $section->num,
+            'id' => 'local-templateupdate-section-' . $section->num,
+        ]);
+    }
+    $status = '';
+    if ($section->status !== comparer::SAME) {
+        $status = html_writer::span(get_string('section_' . $section->status, 'local_templateupdate'),
+            'badge ' . $badges[$section->status]);
+        if ($sectionaction) {
+            $status .= html_writer::div(get_string('section_' . $section->status . '_desc', 'local_templateupdate'),
+                'small text-muted');
+        }
+    }
+    $headrow = new html_table_row([
+        $tick,
+        html_writer::tag('strong', $section->sourcename ?? get_string('nothinghere', 'local_templateupdate')),
+        $status,
+        html_writer::tag('strong', $section->targetname ?? get_string('nothinghere', 'local_templateupdate')),
+    ]);
     $headrow->attributes['class'] = 'local-templateupdate-section';
     $table->data[] = $headrow;
 
@@ -228,7 +262,8 @@ foreach ($comparison->sections as $section) {
 
         $tick = '';
         if ($canimport && $row->source && in_array($row->status, comparer::IMPORTABLE)) {
-            $attributes = ['class' => 'local-templateupdate-item', 'id' => 'local-templateupdate-item-' . $row->source->cmid];
+            $attributes = ['class' => 'local-templateupdate-item', 'id' => 'local-templateupdate-item-' . $row->source->cmid,
+                'data-section' => $row->source->sectionnum];
             if (in_array($row->status, comparer::REPLACING) && !$binon) {
                 $attributes['disabled'] = 'disabled';
             }
@@ -248,11 +283,21 @@ $PAGE->requires->js_amd_inline('
         var all = document.getElementById("local-templateupdate-selectall");
         if (all) {
             all.addEventListener("change", function() {
-                document.querySelectorAll("input.local-templateupdate-item:not([disabled])").forEach(function(box) {
+                document.querySelectorAll("input.local-templateupdate-item:not([disabled]), "
+                        + "input.local-templateupdate-sectiontick").forEach(function(box) {
                     box.checked = all.checked;
                 });
             });
         }
+        // Ticking a section ticks its items: a missing section comes with its content.
+        document.querySelectorAll("input.local-templateupdate-sectiontick").forEach(function(tick) {
+            tick.addEventListener("change", function() {
+                var selector = "input.local-templateupdate-item:not([disabled])[data-section=\"" + tick.dataset.section + "\"]";
+                document.querySelectorAll(selector).forEach(function(box) {
+                    box.checked = tick.checked;
+                });
+            });
+        });
         var hide = document.getElementById("local-templateupdate-hidesame");
         if (hide) {
             hide.addEventListener("change", function() {
@@ -271,7 +316,9 @@ echo $OUTPUT->heading(get_string('comparewith', 'local_templateupdate', (object)
 ]));
 echo local_templateupdate_tabs($course->id, 'compare', $source->id);
 echo html_writer::tag('p', get_string('comparison_intro', 'local_templateupdate', format_string($source->fullname)));
-echo html_writer::tag('p', get_string('counts', 'local_templateupdate', (object) $comparison->counts), ['class' => 'fw-bold']);
+echo html_writer::tag('p', get_string('counts', 'local_templateupdate', (object) $comparison->counts)
+    . html_writer::div(get_string('sectioncounts', 'local_templateupdate', (object) $comparison->sectioncounts)),
+    ['class' => 'fw-bold']);
 if (!$binon && ($comparison->counts[comparer::DIFFERS] || $comparison->counts[comparer::RENAMED])) {
     echo $OUTPUT->notification(get_string('recyclebinoff', 'local_templateupdate'), 'warning');
 }

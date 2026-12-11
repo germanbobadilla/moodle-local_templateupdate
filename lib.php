@@ -103,10 +103,10 @@ function local_templateupdate_item_cell(?stdClass $item, string $extra = ''): st
 }
 
 /**
- * The plugin's tabs: Compare and Report.
+ * The plugin's tabs: Compare, Report and Guide.
  *
  * @param int $courseid
- * @param string $current compare or report
+ * @param string $current compare, report or guide
  * @param int|null $sourceid The course being compared with, kept on the Compare tab.
  * @return string HTML
  */
@@ -117,6 +117,8 @@ function local_templateupdate_tabs(int $courseid, string $current, ?int $sourcei
     return $OUTPUT->tabtree([
         new tabobject('compare', $compare, get_string('tab_compare', 'local_templateupdate')),
         new tabobject('report', $report, get_string('tab_report', 'local_templateupdate')),
+        new tabobject('guide', new moodle_url('/local/templateupdate/guide.php', ['id' => $courseid]),
+            get_string('tab_guide', 'local_templateupdate')),
     ], $current);
 }
 

@@ -18,7 +18,9 @@ other course:
 | **Possibly renamed** | Same type, and the same content or (in the same section) a similar name. The item here that it probably matches is shown | Replaces that item |
 | **Missing here** | Not in this course | Adds it |
 
-Items that only this course has are shown as **Only here** and are never touched.
+Items that only this course has are shown as **Only here** and are never touched. Rows with
+something to import are lightly shaded, with a thin edge in their label's colour, so differences
+stand out.
 
 Sections are compared too, by number:
 
@@ -77,6 +79,10 @@ See <https://docs.moodle.org/en/Installing_plugins> for more help with installin
    Each item is listed as it is done, with a link to it, and a summary follows.
 5. The **Report** tab lists every import into the course: who made it, from which course, and
    what happened to each item.
+
+The **Guide** tab walks teachers through these steps, explains each label and what importing it
+does, and answers the questions people ask (replaced items, student work, what counts as the
+same).
 
 Where items go:
 

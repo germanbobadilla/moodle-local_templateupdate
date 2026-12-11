@@ -78,7 +78,9 @@ if (!$source) {
     echo $OUTPUT->header();
     echo $OUTPUT->heading(get_string('updatefrom', 'local_templateupdate'));
     echo local_templateupdate_tabs($course->id, 'compare');
-    echo html_writer::tag('p', get_string('intro', 'local_templateupdate'));
+    echo html_writer::tag('p', get_string('intro', 'local_templateupdate') . ' '
+        . html_writer::link(new moodle_url('/local/templateupdate/guide.php', ['id' => $course->id]),
+            get_string('guidelink', 'local_templateupdate')));
     $form->display();
     echo $OUTPUT->footer();
     exit;
@@ -246,7 +248,7 @@ foreach ($comparison->sections as $section) {
         $status,
         html_writer::tag('strong', $section->targetname ?? get_string('nothinghere', 'local_templateupdate')),
     ]);
-    $headrow->attributes['class'] = 'local-templateupdate-section';
+    $headrow->attributes['class'] = 'local-templateupdate-section local-templateupdate-section-' . $section->status;
     $table->data[] = $headrow;
 
     foreach ($section->rows as $row) {

@@ -1,8 +1,4 @@
-/* Comparison: section headings stand out, and the columns keep their width. */
-.local-templateupdate-compare .local-templateupdate-section td {
-    background-color: var(--bs-light, #f8f9fa);
-}
-
+/* Comparison: the columns keep their width. */
 .local-templateupdate-compare td.source,
 .local-templateupdate-compare td.target {
     width: 38%;
@@ -10,4 +6,135 @@
 
 .local-templateupdate-compare td.status {
     width: 20%;
+}
+
+/*
+ * Section headings are lightly shaded, and rows with something to import get a faint tint and a
+ * thin edge in their label's colour. Painted with inset shadows: Bootstrap 5 paints table cells
+ * with one over their background, which would hide a background colour.
+ */
+.local-templateupdate-compare tr.local-templateupdate-section > td {
+    box-shadow: inset 0 0 0 9999px rgba(0, 0, 0, .03);
+}
+
+.local-templateupdate-compare tr.local-templateupdate-missing > td,
+.local-templateupdate-compare tr.local-templateupdate-section-missing > td {
+    box-shadow: inset 0 0 0 9999px rgba(15, 108, 191, .07);
+}
+
+.local-templateupdate-compare tr.local-templateupdate-differs > td {
+    box-shadow: inset 0 0 0 9999px rgba(255, 193, 7, .14);
+}
+
+.local-templateupdate-compare tr.local-templateupdate-renamed > td,
+.local-templateupdate-compare tr.local-templateupdate-section-renamed > td {
+    box-shadow: inset 0 0 0 9999px rgba(13, 202, 240, .11);
+}
+
+.local-templateupdate-compare tr.local-templateupdate-missing > td:first-child,
+.local-templateupdate-compare tr.local-templateupdate-section-missing > td:first-child {
+    box-shadow: inset 3px 0 0 #0f6cbf, inset 0 0 0 9999px rgba(15, 108, 191, .07);
+}
+
+.local-templateupdate-compare tr.local-templateupdate-differs > td:first-child {
+    box-shadow: inset 3px 0 0 #e0a800, inset 0 0 0 9999px rgba(255, 193, 7, .14);
+}
+
+.local-templateupdate-compare tr.local-templateupdate-renamed > td:first-child,
+.local-templateupdate-compare tr.local-templateupdate-section-renamed > td:first-child {
+    box-shadow: inset 3px 0 0 #0aa2c0, inset 0 0 0 9999px rgba(13, 202, 240, .11);
+}
+
+/* The guide (guide.php). */
+.local-templateupdate-guide {
+    max-width: 960px;
+}
+
+.local-templateupdate-guide .ltu-flow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: 0;
+    margin: .75rem 0 1.25rem;
+    list-style: none;
+}
+
+.local-templateupdate-guide .ltu-flow li {
+    display: flex;
+    flex: 1 1 160px;
+    align-items: flex-start;
+    gap: .5rem;
+    padding: .75rem;
+    border: 1px solid #dee2e6;
+    border-radius: .5rem;
+    background: #fff;
+}
+
+.local-templateupdate-guide .ltu-num {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    background: #0f6cbf;
+    color: #fff;
+    font-weight: 700;
+    font-size: .9rem;
+}
+
+.local-templateupdate-guide .ltu-step {
+    padding: 1.5rem 0;
+    border-top: 1px solid #dee2e6;
+}
+
+.local-templateupdate-guide .ltu-step-head {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-bottom: .75rem;
+}
+
+.local-templateupdate-guide .ltu-step-body {
+    padding-left: 2.5rem;
+}
+
+.local-templateupdate-guide .ltu-direction {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: .75rem;
+}
+
+.local-templateupdate-guide .ltu-card {
+    flex: 1 1 220px;
+    padding: .75rem 1rem;
+    border: 1px solid #dee2e6;
+    border-radius: .5rem;
+    background: #fff;
+}
+
+.local-templateupdate-guide .ltu-this {
+    border-color: #0f6cbf;
+}
+
+.local-templateupdate-guide .ltu-arrow {
+    align-self: center;
+    font-size: 1.5rem;
+    color: #6c757d;
+}
+
+.local-templateupdate-guide .ltu-labels td:first-child {
+    white-space: nowrap;
+}
+
+.local-templateupdate-guide .ltu-faq {
+    padding: .75rem 0;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.local-templateupdate-guide .ltu-faq summary {
+    font-weight: 600;
+    cursor: pointer;
 }

@@ -144,6 +144,11 @@ The plugin stores, for each import, the user who started it, the courses involve
 results. It implements Moodle's Privacy API, so this data is included in data exports and
 deletion requests.
 
+## Support
+
+Please use the [GitHub issue tracker](https://github.com/germanbobadilla/moodle-local_templateupdate/issues)
+to report bugs or request features.
+
 ## License
 
 2026 German Bobadilla, MA

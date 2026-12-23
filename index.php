@@ -89,7 +89,8 @@ if (!$source) {
 // Step 2: the comparison.
 $pageurl = new moodle_url($url, ['source' => $source->id]);
 $PAGE->set_url($pageurl);
-$similarity = min(100, max(1, (int) (get_config('local_templateupdate', 'similarity') ?: 70)));
+$similarity = get_config('local_templateupdate', 'similarity');
+$similarity = min(100, max(1, $similarity === false || trim($similarity) === '' ? 70 : (int) $similarity));
 $comparison = comparer::compare($source->id, $course->id, $similarity);
 $canimport = local_templateupdate_can_import($context);
 $binon = importer::recycle_bin_on();
@@ -98,6 +99,15 @@ if ($canimport && optional_param('import', 0, PARAM_BOOL)) {
     require_sesskey();
     $ticked = optional_param_array('items', [], PARAM_BOOL);
     $tickedsections = optional_param_array('sections', [], PARAM_BOOL);
+
+    // Lock first, then compare again: the comparison above may predate an import that has just
+    // finished (the button clicked twice), and importing from it would add the same items again.
+    $lock = jobs::lock($course->id);
+    if (!$lock) {
+        redirect($pageurl, get_string('error_busy', 'local_templateupdate'), null,
+            \core\output\notification::NOTIFY_ERROR);
+    }
+    $comparison = comparer::compare($source->id, $course->id, $similarity);
 
     // The items both courses have, so new ones can go after them; and each section's order.
     $map = [];
@@ -132,12 +142,8 @@ if ($canimport && optional_param('import', 0, PARAM_BOOL)) {
         ];
     }
     if (!$items) {
+        $lock->release();
         redirect($pageurl, get_string('error_noitems', 'local_templateupdate'), null,
-            \core\output\notification::NOTIFY_ERROR);
-    }
-    $lock = jobs::lock($course->id);
-    if (!$lock) {
-        redirect($pageurl, get_string('error_busy', 'local_templateupdate'), null,
             \core\output\notification::NOTIFY_ERROR);
     }
 

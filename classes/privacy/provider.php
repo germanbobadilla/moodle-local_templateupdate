@@ -48,6 +48,7 @@ class provider implements
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table('local_templateupdate_jobs', [
             'userid' => 'privacy:metadata:jobs:userid',
+            'runasid' => 'privacy:metadata:jobs:runasid',
             'courseid' => 'privacy:metadata:jobs:courseid',
             'sourcecourseid' => 'privacy:metadata:jobs:sourcecourseid',
             'status' => 'privacy:metadata:jobs:status',
@@ -102,7 +103,7 @@ class provider implements
             $jobs = $DB->get_records('local_templateupdate_jobs', ['userid' => $userid, 'courseid' => $context->instanceid]);
             $data = array_map(fn($job) => (object) [
                 'sourcecourseid' => $job->sourcecourseid,
-                    'status' => $job->status,
+                'status' => $job->status,
                 'timecreated' => transform::datetime($job->timecreated),
             ], array_values($jobs));
             if ($data) {

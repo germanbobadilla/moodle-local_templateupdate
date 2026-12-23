@@ -145,6 +145,10 @@ final class content_test extends \advanced_testcase {
     public function test_an_imported_activity_is_the_same(string $modname): void {
         global $DB;
         $gen = $this->getDataGenerator();
+        if (!\core_component::get_component_directory("mod_$modname")) {
+            // Moodle 5 no longer comes with some, such as survey.
+            $this->markTestSkipped("This Moodle has no $modname activity.");
+        }
         \core\plugininfo\mod::enable_plugin($modname, 1);
         $options = [];
         if ($modname === 'assign') {

@@ -112,14 +112,15 @@ administrators can always do everything.
 | Capability | Default roles | Description |
 | --- | --- | --- |
 | `local/templateupdate:compare` | Editing teacher, Manager | Compare a course with another one. Needed in both courses. |
-| `local/templateupdate:import` | Editing teacher, Manager | Import items from the other course into this one, replacing the ones that differ. If the role lacks Moodle's own backup and restore permissions, the copy runs as the main site administrator; the person who imported is still the one recorded and notified. |
+| `local/templateupdate:import` | Editing teacher, Manager | Import items from the other course into this one, replacing the ones that differ. If the role lacks Moodle's own backup and restore permissions, the copy runs as the main site administrator; the person who imported is still the one recorded. |
 
 ## How it works
 
 Each item's content is compared through a fingerprint: the activity's settings and text, its
-files, and the parts some activities keep elsewhere (book chapters, lesson pages, the questions a
-quiz uses). Ids, dates and the item's name are left out, since they always differ between
-courses.
+files, and the parts some activities keep elsewhere (book chapters, lesson pages and answers, choice
+options, feedback questions, database fields, assignment submission types, the questions a quiz uses
+with their answers, and the items in a subsection). Ids, dates and the item's name are left out,
+since they always differ between courses, and so are students' files.
 
 Items are copied with Moodle's backup and restore, without user data, the way Moodle's own import
 copies activities. The import runs in the page, like Moodle's own import, without a time limit,
@@ -136,6 +137,13 @@ import runs in a course at a time.
   here: importing it adds a copy rather than replacing an item it might not be.
 * Replacing an item replaces its student work too: submissions, attempts and posts stay with the
   old item in the recycle bin.
+* Access restrictions here that depend on a replaced item are moved to the new one. An imported item
+  whose own restrictions depend on other activities or grades loses that link, and the import warns
+  about it: fix or remove them in its settings.
+* Glossary entries, workshop assessment forms, access restrictions, completion settings and the type
+  settings of quiz questions other than their answers are not compared.
+* Items can only be replaced while the course recycle bin is on and automated backups include
+  activities, since the bin keeps nothing otherwise.
 * Matching is by type and name, so two items of the same type and name in one course are matched
   in order.
 * A very large import (dozens of items with big files) can run into the web server's own time

@@ -86,18 +86,28 @@ class importer {
         }
 
         $newcmid = $this->copy($sourcecm, $warnings);
+        $oldgrades = $replace ? $this->grade_items($replace->modname, (int) $replace->instance) : [];
         try {
             $this->place($newcmid, $sectionnum, $before);
+            if ($replace) {
+                // Into the recycle bin (checked above), where it can be restored from.
+                course_delete_module($replace->id);
+            }
         } catch (\Throwable $e) {
-            // Don't leave a copy out of place: the item counts as not imported.
-            course_delete_module($newcmid);
+            // Don't leave a copy out of place, or next to the item it was to replace: the item counts
+            // as not imported. But keep it when the old one is already gone.
+            if (!$replace || $DB->record_exists($replace->modname, ['id' => $replace->instance])) {
+                course_delete_module($newcmid);
+            }
             throw $e;
         }
         $map[(int) $item->cmid] = $newcmid;
 
         if ($replace) {
-            // Into the recycle bin (checked above), where it can be restored from.
-            course_delete_module($replace->id);
+            $this->move_dependencies((int) $replace->id, $newcmid, $oldgrades);
+        }
+        if (self::has_lost_condition(json_decode((string) $DB->get_field('course_modules', 'availability', ['id' => $newcmid])))) {
+            $warnings[] = get_string('warning_availability', 'local_templateupdate');
         }
         return (object) [
             'name' => format_string($DB->get_field($sourcecm->modname, 'name', ['id' => $sourcecm->instance])),
@@ -110,11 +120,66 @@ class importer {
 
     /**
      * Whether deleted activities go to the course recycle bin, so a replaced item can be restored.
+     * The bin keeps nothing, without saying so, when automated backups leave activities out.
      *
      * @return bool
      */
     public static function recycle_bin_on(): bool {
-        return class_exists('\tool_recyclebin\course_bin') && \tool_recyclebin\course_bin::is_enabled();
+        return class_exists('\tool_recyclebin\course_bin') && \tool_recyclebin\course_bin::is_enabled()
+            && get_config('backup', 'backup_auto_activities') !== '0';
+    }
+
+    /**
+     * An activity's grade items in this course.
+     *
+     * @param string $modname
+     * @param int $instance
+     * @return array itemnumber => grade item id
+     */
+    protected function grade_items(string $modname, int $instance): array {
+        global $DB;
+        return $DB->get_records_menu('grade_items', ['courseid' => $this->course->id, 'itemtype' => 'mod',
+            'itemmodule' => $modname, 'iteminstance' => $instance], '', 'itemnumber, id');
+    }
+
+    /**
+     * Point this course's access restrictions that depend on a replaced item to the new one. Left as
+     * they are, they could never be met, and students would be locked out.
+     *
+     * @param int $oldcmid
+     * @param int $newcmid
+     * @param array $oldgrades The replaced item's grade items, from grade_items().
+     */
+    protected function move_dependencies(int $oldcmid, int $newcmid, array $oldgrades): void {
+        $this->modinfo();
+        \core_availability\info::update_dependency_id_across_course($this->course->id, 'course_modules', $oldcmid, $newcmid);
+        $new = get_coursemodule_from_id('', $newcmid, $this->course->id, false, MUST_EXIST);
+        foreach ($this->grade_items($new->modname, (int) $new->instance) as $number => $id) {
+            if (isset($oldgrades[$number])) {
+                \core_availability\info::update_dependency_id_across_course($this->course->id, 'grade_items',
+                    (int) $oldgrades[$number], (int) $id);
+            }
+        }
+    }
+
+    /**
+     * Whether access restrictions depend on an activity or grade that didn't come along: restore
+     * sets those to 0, and nobody can meet them.
+     *
+     * @param \stdClass|null $node Restrictions, or one of them.
+     * @return bool
+     */
+    protected static function has_lost_condition(?\stdClass $node): bool {
+        if (!$node) {
+            return false;
+        }
+        foreach ($node->c ?? [] as $child) {
+            if (self::has_lost_condition($child)) {
+                return true;
+            }
+        }
+        $type = $node->type ?? '';
+        return ($type === 'completion' && ($node->cm ?? null) === 0) || ($type === 'grade' && ($node->id ?? null) === 0);
     }
 
     /**
@@ -184,9 +249,9 @@ class importer {
      * @return \stdClass type (section), name, action (sectionadded), courseid, section
      */
     public function import_section(int $sectionnum, int $sourcecourseid): \stdClass {
-        global $CFG, $DB;
+        global $CFG;
         require_once($CFG->dirroot . '/course/lib.php');
-        if ($DB->record_exists('course_sections', ['course' => $this->course->id, 'section' => $sectionnum])) {
+        if ($this->section($this->course->id, $sectionnum)) {
             throw new \moodle_exception('error_sectionexists', 'local_templateupdate');
         }
         $this->ensure_section($sectionnum, $sourcecourseid);
@@ -201,12 +266,27 @@ class importer {
      * @return \stdClass As import_section(), with action sectionrenamed.
      */
     public function rename_section(int $sectionnum, int $sourcecourseid): \stdClass {
-        global $CFG, $DB;
+        global $CFG;
         require_once($CFG->dirroot . '/course/lib.php');
-        $source = $DB->get_record('course_sections', ['course' => $sourcecourseid, 'section' => $sectionnum], '*', MUST_EXIST);
-        $section = $DB->get_record('course_sections', ['course' => $this->course->id, 'section' => $sectionnum], '*', MUST_EXIST);
+        $source = $this->section($sourcecourseid, $sectionnum, MUST_EXIST);
+        $section = $this->section($this->course->id, $sectionnum, MUST_EXIST);
         course_update_section($this->course, $section, ['name' => $source->name]);
         return $this->section_result($sectionnum, 'sectionrenamed');
+    }
+
+    /**
+     * A section by its number. Not a subsection's: those are numbered after the course's own, and
+     * make way when one with their number is created.
+     *
+     * @param int $courseid
+     * @param int $sectionnum
+     * @param int $strictness
+     * @return \stdClass|false
+     */
+    protected function section(int $courseid, int $sectionnum, int $strictness = IGNORE_MISSING) {
+        global $DB;
+        return $DB->get_record('course_sections', ['course' => $courseid, 'section' => $sectionnum, 'component' => null],
+            '*', $strictness);
     }
 
     /**
@@ -235,17 +315,17 @@ class importer {
      * @param int $sourcecourseid
      */
     protected function ensure_section(int $sectionnum, int $sourcecourseid): void {
-        global $DB;
-        if ($DB->record_exists('course_sections', ['course' => $this->course->id, 'section' => $sectionnum])) {
+        if ($this->section($this->course->id, $sectionnum)) {
             return;
         }
-        course_create_sections_if_missing($this->course, $sectionnum);
-        $source = $DB->get_record('course_sections', ['course' => $sourcecourseid, 'section' => $sectionnum]);
+        // From the course as it is now: this import may have added subsections.
+        $this->modinfo();
+        course_create_sections_if_missing($this->course->id, $sectionnum);
+        $source = $this->section($sourcecourseid, $sectionnum);
         if (!$source) {
             return;
         }
-        $section = $DB->get_record('course_sections', ['course' => $this->course->id, 'section' => $sectionnum],
-            '*', MUST_EXIST);
+        $section = $this->section($this->course->id, $sectionnum, MUST_EXIST);
 
         // The description's files (images and the like) come along, under the new section.
         $fs = get_file_storage();
@@ -301,10 +381,8 @@ class importer {
      * @param int $before Course module id, 0 for the end.
      */
     protected function place(int $cmid, int $sectionnum, int $before): void {
-        global $DB;
         $cm = get_coursemodule_from_id('', $cmid, $this->course->id, false, MUST_EXIST);
-        $section = $DB->get_record('course_sections', ['course' => $this->course->id, 'section' => $sectionnum],
-            '*', MUST_EXIST);
+        $section = $this->section($this->course->id, $sectionnum, MUST_EXIST);
         moveto_module($cm, $section, $before ? (object) ['id' => $before] : null);
     }
 }

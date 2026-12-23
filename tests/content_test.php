@@ -81,7 +81,7 @@ final class content_test extends \advanced_testcase {
      * @param int $cmid
      * @return string
      */
-    protected function status(int $cmid): string {
+    protected function item_status(int $cmid): string {
         return comparer::compare($this->source->id, $this->target->id, 70)->rows[$cmid]->status;
     }
 
@@ -121,7 +121,7 @@ final class content_test extends \advanced_testcase {
                 'component' => $component, 'filearea' => $filearea, 'itemid' => 1, 'filepath' => '/',
                 'filename' => 'essay.txt'], 'Student work');
         }
-        $this->assertSame(comparer::SAME, $this->status($s->cmid));
+        $this->assertSame(comparer::SAME, $this->item_status($s->cmid));
     }
 
     /**
@@ -137,6 +137,8 @@ final class content_test extends \advanced_testcase {
     }
 
     /**
+     * A copy of an activity compares as the same.
+     *
      * @dataProvider activities
      * @param string $modname
      */
@@ -161,7 +163,7 @@ final class content_test extends \advanced_testcase {
             $fgen->create_item_textfield($s, ['name' => 'Why?', 'dependitem' => $first->id, 'dependvalue' => 'a']);
         }
         $this->import($s->cmid);
-        $this->assertSame(comparer::SAME, $this->status($s->cmid));
+        $this->assertSame(comparer::SAME, $this->item_status($s->cmid));
     }
 
     /**
@@ -178,7 +180,7 @@ final class content_test extends \advanced_testcase {
         $last = $DB->get_field('lesson_pages', 'id', ['lessonid' => $s->id, 'title' => 'Three']);
         $DB->execute('UPDATE {lesson_answers} SET jumpto = ? WHERE pageid = ?', [$last, $page->id]);
         $this->import($s->cmid);
-        $this->assertSame(comparer::SAME, $this->status($s->cmid));
+        $this->assertSame(comparer::SAME, $this->item_status($s->cmid));
     }
 
     /**
@@ -199,6 +201,8 @@ final class content_test extends \advanced_testcase {
     }
 
     /**
+     * A change in a part kept in another table makes the item differ.
+     *
      * @dataProvider parts
      * @param string $modname
      * @param string $table
@@ -227,7 +231,7 @@ final class content_test extends \advanced_testcase {
                 $parentid = $table === 'question_answers' ? $question->id : $item->id;
             }
         }
-        $this->assertSame(comparer::SAME, $this->status($item->cmid));
+        $this->assertSame(comparer::SAME, $this->item_status($item->cmid));
 
         // The last one made is the other course's.
         $where = [$parentfield => $parentid] + ($modname === 'assign' ? ['subtype' => 'assignsubmission', 'plugin' => 'file',
@@ -237,7 +241,7 @@ final class content_test extends \advanced_testcase {
         $this->assertNotEmpty($old);
         $this->assertNotContains($new, $old);
         $DB->set_field($table, $field, $new, $where);
-        $this->assertSame(comparer::DIFFERS, $this->status($item->cmid));
+        $this->assertSame(comparer::DIFFERS, $this->item_status($item->cmid));
     }
 
     /**
@@ -263,38 +267,38 @@ final class content_test extends \advanced_testcase {
         $this->question($this->target, $t);
         $draft = $this->getDataGenerator()->get_plugin_generator('core_question')->update_question($question, null,
             ['name' => 'Draft']);
-        $this->assertSame(comparer::DIFFERS, $this->status($s->cmid));
+        $this->assertSame(comparer::DIFFERS, $this->item_status($s->cmid));
         $DB->set_field('question_versions', 'status', 'draft', ['questionid' => $draft->id]);
-        $this->assertSame(comparer::SAME, $this->status($s->cmid));
+        $this->assertSame(comparer::SAME, $this->item_status($s->cmid));
     }
 
     public function test_identical_content_is_paired_before_similar_names(): void {
         $similar = $this->add('page', $this->source, 'Week 1 notes', ['content' => 'New']);
         $identical = $this->add('page', $this->source, 'Something else', ['content' => 'The same']);
         $this->add('page', $this->target, 'Week 2 notes', ['content' => 'The same']);
-        $this->assertSame(comparer::MISSING, $this->status($similar->cmid));
-        $this->assertSame(comparer::RENAMED, $this->status($identical->cmid));
+        $this->assertSame(comparer::MISSING, $this->item_status($similar->cmid));
+        $this->assertSame(comparer::RENAMED, $this->item_status($identical->cmid));
         $this->assertTrue(comparer::compare($this->source->id, $this->target->id, 70)->rows[$identical->cmid]->identical);
     }
 
     public function test_unrelated_subsections_are_not_renames(): void {
         $s = $this->add('subsection', $this->source, 'Readings');
         $this->add('subsection', $this->target, 'Zoo homework');
-        $this->assertSame(comparer::MISSING, $this->status($s->cmid));
+        $this->assertSame(comparer::MISSING, $this->item_status($s->cmid));
     }
 
     public function test_subsection_content_is_compared_and_imported(): void {
         $s = $this->add('subsection', $this->source, 'Sub');
         $t = $this->add('subsection', $this->target, 'Sub');
-        $this->assertSame(comparer::SAME, $this->status($s->cmid));
+        $this->assertSame(comparer::SAME, $this->item_status($s->cmid));
         $this->add('page', $this->source, 'Inside', ['section' => $this->sectionnum($s)]);
-        $this->assertSame(comparer::DIFFERS, $this->status($s->cmid));
+        $this->assertSame(comparer::DIFFERS, $this->item_status($s->cmid));
 
         $this->import($s->cmid, $t->cmid);
 
         $names = array_map(fn($cm) => $cm->name, array_values(get_fast_modinfo($this->target->id)->get_cms()));
         $this->assertEqualsCanonicalizing(['Sub', 'Inside'], $names);
-        $this->assertSame(comparer::SAME, $this->status($s->cmid));
+        $this->assertSame(comparer::SAME, $this->item_status($s->cmid));
     }
 
     /**
